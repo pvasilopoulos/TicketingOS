@@ -43,12 +43,14 @@ $orgDefaults = function (array $o) use ($orgGroups, $orgAgents, $orgPriorities):
     $sel = fn (string $name, array $opts, ?string $cur) => '<select name="' . $name . '" class="' . SELECT_CLS . '">' . select_options($opts, (string) $cur) . '</select>';
     $lbl = fn (string $t) => '<label class="mb-1 block text-xs font-medium text-muted">' . $t . '</label>';
     return '<fieldset class="rounded-xl border border-border p-4"><legend class="px-1 text-xs font-semibold uppercase tracking-wide text-muted">New tickets of this organization</legend>'
-        . '<div class="grid gap-3 sm:grid-cols-3">'
+        . '<div class="grid gap-3 sm:grid-cols-2">'
         . '<div>' . $lbl('Group') . $sel('defGroup', ['' => '— As usual —'] + array_column($orgGroups, 'name', 'id'), $d['groupId']) . '</div>'
-        . '<div>' . $lbl('Agent') . $sel('defAssignee', ['' => '— As usual —'] + array_column($orgAgents, 'name', 'id'), $d['assigneeId']) . '</div>'
-        . '<div>' . $lbl('Priority') . $sel('defPriority', ['' => '— As usual —'] + array_column($orgPriorities, 'label', 'key'), $d['priority']) . '</div></div>'
+        . '<div>' . $lbl('Priority') . $sel('defPriority', ['' => '— As usual —'] + array_column($orgPriorities, 'label', 'key'), $d['priority']) . '</div>'
+        . '<div>' . $lbl('Agents') . multi_filter('defAssignees', '— As usual —', 'agents', array_column($orgAgents, 'name', 'id'), $d['assigneeIds'], 'w-full [&>summary]:w-full', false) . '</div>'
+        . '<div>' . $lbl('When several agents are picked') . $sel('defAssignMode', array_map(fn ($m) => $m[0], ORG_ASSIGN_MODES), $d['assignMode']) . '</div></div>'
+        . '<ul class="mt-2 space-y-0.5 text-xs text-muted">' . implode('', array_map(fn ($m) => '<li><span class="font-medium text-fg">' . e($m[0]) . ':</span> ' . e($m[1]) . '</li>', ORG_ASSIGN_MODES)) . '</ul>'
         . '<div class="mt-3">' . $lbl('Always CC by email') . '<input name="defCc" value="' . e(implode(', ', $d['cc'])) . '" placeholder="it@customer.gr, manager@customer.gr" class="' . INPUT_CLS . '"></div>'
-        . '<p class="mt-2 text-xs text-muted">Used when one of its people opens a ticket (form, email, chat, Viber, WhatsApp). The agent gets the ticket unless an automation assigned it; the priority is pre-selected on the form; the support contract’s response time still sets the deadline.</p>'
+        . '<p class="mt-2 text-xs text-muted">Used when one of its people opens a ticket (form, email, chat, Viber, WhatsApp). The agents get the ticket unless an automation assigned it; inactive agents are skipped. The priority is pre-selected on the form; the support contract’s response time still sets the deadline.</p>'
         . '</fieldset>';
 };
 $orgForm = fn (?array $o) => '<form method="post" action="/action/org-save" class="space-y-4">' . form_meta('orgs', '/settings#orgs')

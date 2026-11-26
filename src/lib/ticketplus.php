@@ -267,12 +267,24 @@ function ticket_team_start(array $user): array
 
 /* ---------- Ticket defaults per organization (Settings → Organizations) ---------- */
 
-/** ['groupId' => ?, 'assigneeId' => ?, 'priority' => ?, 'cc' => [emails]] of an organization row. */
+/** How the organization's new tickets are shared among its agents. */
+const ORG_ASSIGN_MODES = [
+    'round_robin' => ['Take turns', 'Each new ticket goes to the agent whose last ticket of this organization is the oldest.'],
+    'least_busy' => ['Least busy', 'Each new ticket goes to the agent with the fewest open tickets.'],
+    'all' => ['All together', 'Every agent works on each ticket: the least busy is the lead, the others co-assignees.'],
+];
+
+/**
+ * ['groupId' => ?, 'assigneeIds' => [ids], 'assignMode' => key of ORG_ASSIGN_MODES, 'priority' => ?, 'cc' => [emails]]
+ * of an organization row. Rows saved before 1.20 have a single "assigneeId".
+ */
 function org_ticket_defaults(?array $org): array
 {
     $d = $org ? (json_decode((string) ($org['ticketDefaults'] ?? ''), true) ?: []) : [];
+    $ids = array_values(array_unique(array_filter((array) ($d['assigneeIds'] ?? (($d['assigneeId'] ?? '') !== '' ? [$d['assigneeId']] : [])), fn ($v) => is_string($v) && $v !== '')));
     return [
-        'groupId' => ($d['groupId'] ?? '') ?: null, 'assigneeId' => ($d['assigneeId'] ?? '') ?: null,
+        'groupId' => ($d['groupId'] ?? '') ?: null, 'assigneeIds' => $ids,
+        'assignMode' => isset(ORG_ASSIGN_MODES[$d['assignMode'] ?? '']) ? $d['assignMode'] : 'round_robin',
         'priority' => ($d['priority'] ?? '') ?: null, 'cc' => array_values(array_filter((array) ($d['cc'] ?? []), 'is_string')),
     ];
 }
@@ -285,9 +297,42 @@ function requester_ticket_defaults(string $tenantId, string $userId): array
         ORDER BY (CASE WHEN u."organizationId" = o."id" THEN 0 ELSE 1 END), o."name"', [$userId, $tenantId]);
     foreach ($rows as $o) {
         $d = org_ticket_defaults($o);
-        if ($d['groupId'] || $d['assigneeId'] || $d['priority'] || $d['cc']) return $d + ['orgName' => $o['name']];
+        if ($d['groupId'] || $d['assigneeIds'] || $d['priority'] || $d['cc']) return $d + ['orgId' => $o['id'], 'orgName' => $o['name']];
     }
-    return org_ticket_defaults(null) + ['orgName' => null];
+    return org_ticket_defaults(null) + ['orgId' => null, 'orgName' => null];
+}
+
+/**
+ * Agents who get a new ticket of an organization: [lead, co-assignees]. Only active staff count;
+ * the rest of the list is skipped, so an empty result leaves the ticket to the usual rules.
+ *
+ * @return array{0: ?array, 1: array}
+ */
+function pick_org_assignees(string $tenantId, array $def): array
+{
+    $ids = $def['assigneeIds'];
+    if (!$ids) return [null, []];
+    $agents = key_by(q_all('SELECT "id","name" FROM "User" WHERE "tenantId" = ? AND "active" = 1 AND "role" IN (\'SUPER_ADMIN\',\'ADMIN\',\'AGENT\') AND "id" IN (' . in_ph($ids) . ')', [$tenantId, ...$ids]), 'id');
+    $agents = array_values(array_filter(array_map(fn ($id) => $agents[$id] ?? null, $ids)));
+    if (!$agents) return [null, []];
+    if (count($agents) === 1) return [$agents[0], []];
+    $aids = pluck($agents, 'id');
+    $order = array_flip($aids);
+    if ($def['assignMode'] === 'round_robin' && !empty($def['orgId'])) {
+        // Stateless turns: whoever was given a ticket of this organization longest ago (never = first).
+        $last = array_column(q_all('SELECT t."assigneeId" AS a, MAX(t."createdAt") AS at FROM "Ticket" t
+            WHERE t."tenantId" = ? AND t."assigneeId" IN (' . in_ph($aids) . ')
+              AND t."requesterId" IN (SELECT "userId" FROM "UserOrganization" WHERE "organizationId" = ?)
+            GROUP BY t."assigneeId"', [$tenantId, ...$aids, $def['orgId']]), 'at', 'a');
+        usort($agents, fn ($x, $y) => [$last[$x['id']] ?? '', $order[$x['id']]] <=> [$last[$y['id']] ?? '', $order[$y['id']]]);
+        return [$agents[0], []];
+    }
+    // Least busy (also picks the lead when everyone works on the ticket).
+    $closed = closed_status_keys(tenant_statuses($tenantId));
+    $open = array_column(q_all('SELECT "assigneeId" AS a, COUNT(*) AS n FROM "Ticket" WHERE "tenantId" = ? AND "assigneeId" IN (' . in_ph($aids) . ')'
+        . ($closed ? ' AND "status" NOT IN (' . in_ph($closed) . ')' : '') . ' GROUP BY "assigneeId"', [$tenantId, ...$aids, ...$closed]), 'n', 'a');
+    usort($agents, fn ($x, $y) => [(int) ($open[$x['id']] ?? 0), $order[$x['id']]] <=> [(int) ($open[$y['id']] ?? 0), $order[$y['id']]]);
+    return $def['assignMode'] === 'all' ? [$agents[0], array_slice($agents, 1)] : [$agents[0], []];
 }
 
 /** v13: the workspace-wide switch of v1.13.0 became one per organization. */

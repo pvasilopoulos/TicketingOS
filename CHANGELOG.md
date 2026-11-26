@@ -4,6 +4,16 @@ All notable changes to TicketingOS (PHP edition). Versions follow [Semantic Vers
 **major** for changes that need manual steps when updating, **minor** for new features, **patch** for fixes.
 The app shows this list under **About & what’s new** (menu footer → version number).
 
+## [1.20.0] - 2026-11-26
+
+### Added
+- **Several agents per organization** (Settings → Organizations → an organization → “New tickets of this organization”): the **Agents** field is now a multi-select, with **When several agents are picked**:
+  - **Take turns**: each new ticket goes to the agent whose last ticket of this organization is the oldest (an agent who never had one goes first).
+  - **Least busy**: each new ticket goes to the agent with the fewest open tickets.
+  - **All together**: every agent works on the ticket; the least busy is the lead, the others co-assignees (all of them see it under “Assigned to me”).
+  - Inactive agents are skipped; if none is left, the ticket follows the usual rules. As before, an automation that already assigned the ticket wins.
+  - Organizations with one agent keep working as they are, with no database step.
+
 ## [1.19.0] - 2026-11-21
 
 ### Added

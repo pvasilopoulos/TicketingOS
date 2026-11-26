@@ -252,8 +252,8 @@ function create_ticket(string $tenantId, array $requester, array $data, ?array $
     }
     process_mentions($ticket, $tenantId, $actor, $description);
     apply_automations($tenantId, $ticket, $statuses, $priorities, $sla);
-    // The organization's agent takes it (if the automations didn't assign it already).
-    if ($orgDef['assigneeId']) org_default_assign($ticket['id'], $tenantId, $orgDef['assigneeId'], (string) $orgDef['orgName']);
+    // The organization's agents take it (if the automations didn't assign it already).
+    if ($orgDef['assigneeIds']) org_default_assign($ticket['id'], $tenantId, $orgDef);
     if ($groupId) auto_assign_ticket($ticket['id'], $tenantId);
     // People the organization always copies by email.
     if ($orgDef['cc']) {
@@ -267,16 +267,24 @@ function create_ticket(string $tenantId, array $requester, array $data, ?array $
     return $fresh;
 }
 
-/** Assign a new ticket to its organization's default agent (active staff only). */
-function org_default_assign(string $ticketId, string $tenantId, string $agentId, string $orgName): void
+/**
+ * Assign a new ticket to its organization's agents (active staff only): one of them in turn,
+ * the least busy, or all together (lead + co-assignees), as set on the organization.
+ */
+function org_default_assign(string $ticketId, string $tenantId, array $orgDef): void
 {
     $t = q_one('SELECT * FROM "Ticket" WHERE "id" = ? AND "tenantId" = ?', [$ticketId, $tenantId]);
-    $a = q_one('SELECT "id","name" FROM "User" WHERE "id" = ? AND "tenantId" = ? AND "active" = 1 AND "role" IN (\'SUPER_ADMIN\',\'ADMIN\',\'AGENT\')', [$agentId, $tenantId]);
-    if (!$t || !$a || $t['assigneeId']) return;
-    db_update('Ticket', ['assigneeId' => $a['id'], 'updatedAt' => now_iso()], '"id" = ?', [$ticketId]);
-    log_event($tenantId, $ticketId, null, 'ASSIGNED', "assigned the ticket to {$a['name']} (agent of $orgName)");
+    if (!$t || $t['assigneeId']) return;
+    [$lead, $co] = pick_org_assignees($tenantId, $orgDef);
+    if (!$lead) return;
+    $orgName = (string) $orgDef['orgName'];
+    db_update('Ticket', ['assigneeId' => $lead['id'], 'updatedAt' => now_iso()], '"id" = ?', [$ticketId]);
+    if ($co) set_ticket_co_assignees($ticketId, $lead['id'], pluck($co, 'id'));
+    $all = array_merge([$lead], $co);
+    $how = count($orgDef['assigneeIds']) > 1 ? ', ' . strtolower(ORG_ASSIGN_MODES[$orgDef['assignMode']][0]) : '';
+    log_event($tenantId, $ticketId, null, 'ASSIGNED', 'assigned the ticket to ' . human_list(pluck($all, 'name')) . " (agents of $orgName$how)");
     dispatch([
-        'tenantId' => $tenantId, 'recipients' => [$a['id']], 'category' => 'assigned', 'ticket' => ticket_ref($t),
+        'tenantId' => $tenantId, 'recipients' => pluck($all, 'id'), 'category' => 'assigned', 'ticket' => ticket_ref($t),
         'inAppType' => 'TICKET_ASSIGNED',
         'inAppMessage' => "You were assigned ticket #{$t['number']}: {$t['subject']}",
         'pushBody' => 'You were assigned this ticket',

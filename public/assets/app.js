@@ -1490,6 +1490,8 @@
     if (d.matches && d.matches("details[data-multi-filter]") && d.open) { var s = d.querySelector("[data-multi-search]"); if (s) { s.value = ""; $$("[data-multi-row]", d).forEach(function (r) { r.hidden = false; }); setTimeout(function () { s.focus(); }, 0); } }
     if (!d.matches || !d.matches("details[data-multi-filter]") || d.open || d.dataset.dirty !== "1") return;
     d.dataset.dirty = "";
+    // A multi-select inside a form that is saved with its own button: just keep the value.
+    if (d.hasAttribute("data-no-submit")) return;
     var form = d.closest("form");
     $$("input, select", form).forEach(function (i) { if (!i.value && i.name) i.disabled = true; });
     form.submit();

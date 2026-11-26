@@ -91,13 +91,17 @@ function act_org_save(array $in): ?array
         'teamPrefill' => ($in['teamPrefill'] ?? '') === 'on' ? 1 : 0];
     // Defaults for the organization's new tickets (sent only when editing an existing one).
     if ($id && array_key_exists('defGroup', $in)) {
-        $g = str_in($in, 'defGroup'); $a = str_in($in, 'defAssignee'); $p = str_in($in, 'defPriority');
+        $g = str_in($in, 'defGroup'); $p = str_in($in, 'defPriority');
+        // Agents: comma-separated ids from the multi-select (older forms send one "defAssignee").
+        $a = array_values(array_unique(array_filter(array_map('trim', explode(',', str_in($in, 'defAssignees') ?: str_in($in, 'defAssignee'))))));
+        $mode = str_in($in, 'defAssignMode');
         if ($g !== '' && !q_val('SELECT 1 FROM "AgentGroup" WHERE "id" = ? AND "tenantId" = ?', [$g, $tenantId])) return ['error' => 'Unknown group'];
-        if ($a !== '' && !q_val('SELECT 1 FROM "User" WHERE "id" = ? AND "tenantId" = ? AND "role" IN (\'SUPER_ADMIN\',\'ADMIN\',\'AGENT\')', [$a, $tenantId])) return ['error' => 'Unknown agent'];
+        if ($a && (int) q_val('SELECT COUNT(*) FROM "User" WHERE "tenantId" = ? AND "role" IN (\'SUPER_ADMIN\',\'ADMIN\',\'AGENT\') AND "id" IN (' . in_ph($a) . ')', [$tenantId, ...$a]) !== count($a)) return ['error' => 'Unknown agent'];
+        if (count($a) > 30) return ['error' => 'Pick up to 30 agents'];
         if ($p !== '' && !priority_exists(tenant_priorities($tenantId), $p)) return ['error' => 'Unknown priority'];
         $cc = parse_cc_list(str_in($in, 'defCc'));
         if (is_string($cc)) return ['error' => $cc];
-        $def = array_filter(['groupId' => $g, 'assigneeId' => $a, 'priority' => $p, 'cc' => $cc]);
+        $def = array_filter(['groupId' => $g, 'assigneeIds' => $a, 'assignMode' => count($a) > 1 && isset(ORG_ASSIGN_MODES[$mode]) ? $mode : '', 'priority' => $p, 'cc' => $cc]);
         $data['ticketDefaults'] = $def ? json_encode($def) : null;
     }
     if ($id) {

@@ -30,12 +30,13 @@ const FILTER_SELECT = 'h-9 rounded-lg border border-border bg-surface px-2.5 tex
 /**
  * Filter dropdown where several values can be ticked (GET forms). The choice is
  * sent as one comma-separated field and the form submits when the list closes.
+ * With $submitOnClose = false it is a plain form field (e.g. in a settings form saved by its button).
  */
-function multi_filter(string $name, string $allLabel, string $noun, array $options, mixed $current, string $extra = ''): string
+function multi_filter(string $name, string $allLabel, string $noun, array $options, mixed $current, string $extra = '', bool $submitOnClose = true): string
 {
     $sel = array_values(array_intersect(filter_values($current), array_map('strval', array_keys($options))));
     $label = !$sel ? $allLabel : (count($sel) <= 2 ? implode(', ', array_map(fn ($k) => $options[$k], $sel)) : count($sel) . ' ' . $noun);
-    $h = '<details class="' . e(cx('group relative', $extra)) . '" data-multi-filter data-all="' . e($allLabel) . '" data-noun="' . e($noun) . '">'
+    $h = '<details class="' . e(cx('group relative', $extra)) . '" data-multi-filter' . ($submitOnClose ? '' : ' data-no-submit') . ' data-all="' . e($allLabel) . '" data-noun="' . e($noun) . '">'
         . '<summary aria-label="' . e(ucfirst($noun)) . '" class="' . e(cx(FILTER_SELECT, 'flex list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden group-open:ring-2 group-open:ring-brand/40',
             $sel ? 'border-brand/50 bg-brand/5' : '')) . ' max-sm:h-10 max-sm:text-base">'
         . '<span class="min-w-0 flex-1 truncate sm:max-w-44" data-multi-label>' . e($label) . '</span>'
